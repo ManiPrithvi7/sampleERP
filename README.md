@@ -34,3 +34,63 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Database Setup (Prisma + PostgreSQL)
+
+This project uses [Prisma](https://www.prisma.io/) with PostgreSQL for database management.
+
+### Configuration
+
+1. **Set up your database connection**: Update the `DATABASE_URL` in your `.env` file:
+   ```
+   DATABASE_URL="postgresql://USER:PASSWORD@HOST:PORT/DATABASE?schema=public"
+   ```
+
+2. **Generate Prisma Client**: After making changes to your schema:
+   ```bash
+   npm run db:generate
+   ```
+
+3. **Run migrations**: To apply your schema to the database:
+   ```bash
+   npm run db:migrate
+   ```
+
+   Or use `db:push` for quick prototyping (without migration files):
+   ```bash
+   npm run db:push
+   ```
+
+### Available Prisma Commands
+
+- `npm run db:generate` - Generate Prisma Client
+- `npm run db:push` - Push schema changes to database (dev)
+- `npm run db:migrate` - Create and apply migrations
+- `npm run db:migrate:deploy` - Apply migrations (production)
+- `npm run db:studio` - Open Prisma Studio (database GUI)
+- `npm run db:pull` - Introspect database and update schema
+- `npm run db:validate` - Validate Prisma schema
+- `npm run db:seed` - Seed the database (if configured)
+
+### Using Prisma Client
+
+Import the Prisma Client singleton from `@/lib/prisma`:
+
+```typescript
+import { prisma } from "@/lib/prisma";
+
+// Example: Fetch all users
+const users = await prisma.user.findMany();
+
+// Example: Create a user
+const user = await prisma.user.create({
+  data: {
+    email: "user@example.com",
+    name: "John Doe",
+  },
+});
+```
+
+### Example API Route
+
+See `src/app/api/users/route.ts` for an example of using Prisma in a Next.js API route.

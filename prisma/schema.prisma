@@ -1,0 +1,238 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// User model for authentication
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  email         String    @unique
+  name          String?
+  emailVerified DateTime? @map("email_verified")
+  image         String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  entities      Entity[]  @relation("EntityCreator")
+  workflows     Workflow[]
+
+  @@map("users")
+}
+
+// NextAuth Account model
+model Account {
+  id                String  @id @default(uuid()) @db.Uuid
+  userId            String  @map("user_id") @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+// NextAuth Session model
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.Uuid
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// NextAuth VerificationToken model
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// 1. MODULE CONFIGURATION
+model Module {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(100)
+  slug        String   @unique @db.VarChar(100)
+  description String?  @db.Text
+  icon        String?  @db.VarChar(50)
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  fields      Field[]
+  entities    Entity[]
+  workflows   Workflow[] @relation("TriggerModule")
+
+  @@map("modules")
+}
+
+// 2. FIELD DEFINITIONS
+model Field {
+  id             String   @id @default(uuid()) @db.Uuid
+  moduleId       String   @map("module_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  slug           String   @db.VarChar(100)
+  fieldType      String   @map("field_type") @db.VarChar(50) // 'text', 'number', 'date', 'media', 'select', 'relation'
+  dataType       String?  @map("data_type") @db.VarChar(50) // For database column type
+  isRequired     Boolean  @default(false) @map("is_required")
+  isUnique       Boolean  @default(false) @map("is_unique")
+  defaultValue   String?  @map("default_value") @db.Text
+  validationRules Json?   @default("{}") @map("validation_rules") @db.JsonB
+  uiConfig       Json?    @default("{\"width\": \"full\"}") @map("ui_config") @db.JsonB
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  module         Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  entityValues   EntityValue[]
+  files          File[]
+
+  @@unique([moduleId, slug])
+  @@index([moduleId])
+  @@map("fields")
+}
+
+// 3. ENTITIES (Dynamic Data - Hybrid Approach)
+model Entity {
+  id         String    @id @default(uuid()) @db.Uuid
+  moduleId   String    @map("module_id") @db.Uuid
+  createdBy  String?   @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  // Common fields for all entities
+  status     String    @default("active") @db.VarChar(50)
+
+  // Extended dynamic fields (JSONB for flexibility)
+  customData Json?     @default("{}") @map("custom_data") @db.JsonB
+
+  // Relations
+  module     Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  creator    User?     @relation("EntityCreator", fields: [createdBy], references: [id])
+  entityValues EntityValue[]
+  files      File[]
+  workflowInstances WorkflowInstance[]
+
+  @@index([moduleId])
+  @@index([createdBy])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("entities")
+}
+
+// 4. ENTITY VALUES (For EAV pattern - complex fields)
+model EntityValue {
+  id          String    @id @default(uuid()) @db.Uuid
+  entityId    String    @map("entity_id") @db.Uuid
+  fieldId     String    @map("field_id") @db.Uuid
+  textValue   String?   @map("text_value") @db.Text
+  numberValue Decimal?  @map("number_value") @db.Decimal
+  dateValue   DateTime? @map("date_value")
+  mediaUrl    String?   @map("media_url") @db.Text
+  jsonValue   Json?     @map("json_value") @db.JsonB
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  entity      Entity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  field       Field     @relation(fields: [fieldId], references: [id])
+
+  @@index([entityId, fieldId])
+  @@index([entityId])
+  @@index([fieldId])
+  @@map("entity_values")
+}
+
+// 5. WORKFLOW DEFINITIONS
+model Workflow {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @db.VarChar(200)
+  description     String?  @db.Text
+  triggerModuleId String?  @map("trigger_module_id") @db.Uuid
+  triggerEvent    String?  @map("trigger_event") @db.VarChar(50) // 'create', 'update', 'delete', 'status_change'
+  triggerCondition Json?   @map("trigger_condition") @db.JsonB // JSON condition logic
+  isActive        Boolean  @default(true) @map("is_active")
+  version         Int      @default(1)
+  config          Json     @db.JsonB // Workflow steps/actions
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  triggerModule   Module?  @relation("TriggerModule", fields: [triggerModuleId], references: [id])
+  createdBy       String?  @map("created_by") @db.Uuid
+  creator         User?    @relation(fields: [createdBy], references: [id])
+  instances       WorkflowInstance[]
+
+  @@index([triggerModuleId])
+  @@index([isActive])
+  @@map("workflows")
+}
+
+// 6. WORKFLOW EXECUTIONS
+model WorkflowInstance {
+  id            String    @id @default(uuid()) @db.Uuid
+  workflowId    String    @map("workflow_id") @db.Uuid
+  entityId      String    @map("entity_id") @db.Uuid
+  currentStep   String?   @map("current_step") @db.VarChar(100)
+  status        String    @default("running") @db.VarChar(50) // 'running', 'completed', 'failed', 'paused'
+  executionData Json?     @default("{}") @map("execution_data") @db.JsonB
+  errorMessage  String?   @map("error_message") @db.Text
+  startedAt     DateTime  @default(now()) @map("started_at")
+  completedAt   DateTime? @map("completed_at")
+
+  // Relations
+  workflow      Workflow  @relation(fields: [workflowId], references: [id])
+  entity        Entity    @relation(fields: [entityId], references: [id])
+
+  @@index([workflowId, status])
+  @@index([entityId])
+  @@index([status])
+  @@map("workflow_instances")
+}
+
+// 7. FILE STORAGE (for media fields)
+model File {
+  id            String    @id @default(uuid()) @db.Uuid
+  entityId      String?   @map("entity_id") @db.Uuid
+  fieldId       String?   @map("field_id") @db.Uuid
+  filename      String    @db.VarChar(255)
+  originalName  String?   @map("original_name") @db.VarChar(255)
+  mimeType      String?   @map("mime_type") @db.VarChar(100)
+  sizeBytes     BigInt?   @map("size_bytes")
+  storagePath   String    @map("storage_path") @db.Text
+  thumbnailPath String?   @map("thumbnail_path") @db.Text
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  entity        Entity?   @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  field         Field?    @relation(fields: [fieldId], references: [id])
+
+  @@index([entityId])
+  @@index([fieldId])
+  @@map("files")
+}
